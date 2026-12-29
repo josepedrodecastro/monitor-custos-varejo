@@ -2,3 +2,5 @@
 __pycache__/
 .env
 *.pyc
+# Generated data
+data/

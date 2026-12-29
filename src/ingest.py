@@ -1,10 +1,13 @@
 
 import pandas as pd
 import requests
-
+import json
+from pathlib import Path
 
 BASE_BCB = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.{codigo}/dados"
 BASE_IBGE = "https://apisidra.ibge.gov.br/values/t/7060/n1/all/v/63/p/last%2036/c315/all"
+
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 def fetch_bcb_series(codigo, dataInicial, dataFinal):
 
@@ -24,7 +27,8 @@ def fetch_bcb_series(codigo, dataInicial, dataFinal):
     return response.json()
 
 def fetch_ibge_series():
-    response = requests.get(BASE_IBGE)
+    response = requests.get(BASE_IBGE, timeout=30)
+    response.raise_for_status()
     print ("Fetch IBGE complete")
     return response.json()
 
@@ -32,19 +36,22 @@ def transform_bcb_data(data_fetch):
 
     df = pd.DataFrame(data_fetch)
 
+    if df.empty:
+        raise ValueError("BCB returned no data")
+
     df["valor"] = pd.to_numeric(df["valor"])
     df["data"] = pd.to_datetime(
         df["data"],
         format="%d/%m/%Y",
         errors="raise")
 
-    df.to_excel("bcb_data.xlsx", index=False)
-    print ("BCB file saved")
-
     return df
 
 def transform_ibge_data(data_fetch):
     df = pd.DataFrame(data_fetch)
+
+    if df.empty:
+        raise ValueError("IBGE returned no data")
         
     # remove first row
     df = df.iloc[1:].copy()
@@ -72,27 +79,53 @@ def transform_ibge_data(data_fetch):
     "D4N": "categoria"
     })
 
-    df.to_excel("ibge_data.xlsx", index=False)
-    print ("IBGE file saved")
+    return df
+
+def save_raw_json(data, file_path):
+    file_path = BASE_DIR / file_path
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with open(file_path, "w", encoding="utf-8") as file:
+        json.dump(data, file, ensure_ascii=False, indent=4)
+        
+    print(f"Raw JSON saved: {file_path}")
+
+def save_to_parquet(df, file_path):
+
+    file_path = BASE_DIR / file_path
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+
+    df.to_parquet(file_path, index=False)
+
+    print(f"File saved: {file_path}")
 
 def main():
+    print("Project root:", BASE_DIR)
 
+    # BCB
     data_fetch_bcb = fetch_bcb_series(
         codigo=432,
         dataInicial="01/01/2026",
         dataFinal="01/02/2026"
     )
 
+    save_raw_json(data_fetch_bcb, "data/raw/bcb_432.json")
+
     df_bcb = transform_bcb_data(data_fetch_bcb)
+    df_bcb["ingested_at"] = pd.Timestamp.now(tz="UTC")
 
-    # print (df)
-    # print(df.head())
-    # print(df.info())
+    save_to_parquet(df_bcb, "data/staging/bcb_432.parquet")
 
+    # IBGE
     data_fetch_ibge = fetch_ibge_series()
-    df_ibge = transform_ibge_data(data_fetch_ibge)
 
-    print (df_ibge)
+    save_raw_json(data_fetch_ibge, "data/raw/ibge_ipca.json")
+
+    df_ibge = transform_ibge_data(data_fetch_ibge)
+    df_ibge["ingested_at"] = pd.Timestamp.now(tz="UTC")
+
+    save_to_parquet(df_ibge, "data/staging/ibge_ipca.parquet")
+
 
 if __name__ == "__main__":
     main()
