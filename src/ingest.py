@@ -39,44 +39,71 @@ def transform_bcb_data(data_fetch):
     if df.empty:
         raise ValueError("BCB returned no data")
 
-    df["valor"] = pd.to_numeric(df["valor"])
+    required_columns = ["data", "valor"]
+
+    missing_columns = [
+        col for col in required_columns
+        if col not in df.columns
+    ]
+
+    if missing_columns:
+        raise ValueError(f"Missing columns: {missing_columns}")
+
+    df["valor"] = pd.to_numeric(df["valor"], errors="raise")
+
     df["data"] = pd.to_datetime(
         df["data"],
         format="%d/%m/%Y",
-        errors="raise")
+        errors="raise"
+    )
 
     return df
 
 def transform_ibge_data(data_fetch):
+
     df = pd.DataFrame(data_fetch)
 
     if df.empty:
-        raise ValueError("IBGE returned no data")
-        
-    # remove first row
-    df = df.iloc[1:].copy()
-    # Select relevant columns
-    columns = ["V", "D3C", "D3N", "D4C", "D4N"]
-    df = df[columns].copy()
+        raise ValueError("IBGE returned no data - empty DataFrame")
 
-    # Convert data columns
+    # Remove first row and reset index
+    df = df.iloc[1:].reset_index(drop=True)
+
+    if df.empty:
+        raise ValueError(
+            "IBGE returned no data - empty DataFrame after header removal"
+        )
+
+    # Select relevant columns
+    required_columns = ["V", "D3C", "D3N", "D4C", "D4N"]
+
+    missing_columns = [
+        col for col in required_columns
+        if col not in df.columns
+    ]
+
+    if missing_columns:
+        raise ValueError(f"Missing columns: {missing_columns}")
+
+    df = df[required_columns].copy()
+
+    # Convert numeric data
     df["V"] = pd.to_numeric(df["V"], errors="raise")
-    df["D3C"] = pd.to_numeric(df["D3C"], errors="raise")
-    df["D4C"] = pd.to_numeric(df["D4C"], errors="raise")
 
     # Create date column
     df["data"] = pd.to_datetime(
         df["D3C"].astype(str),
-        format="%Y%m"
-    )  
+        format="%Y%m",
+        errors="raise"
+    )
 
     # Rename columns
     df = df.rename(columns={
-    "V": "variacao_percentual",
-    "D3C": "periodo_codigo",
-    "D3N": "periodo",
-    "D4C": "categoria_codigo",
-    "D4N": "categoria"
+        "V": "variacao_percentual",
+        "D3C": "periodo_codigo",
+        "D3N": "periodo",
+        "D4C": "categoria_codigo",
+        "D4N": "categoria"
     })
 
     return df
